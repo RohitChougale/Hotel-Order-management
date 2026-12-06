@@ -18,6 +18,7 @@ import { useNavigate } from "react-router-dom";
 import { getAuth } from "firebase/auth";
 import { XCircle, Ticket, Monitor } from "lucide-react";
 import BackButton from "../elements/BackButton";
+import { testMptPrinter } from "../pages/services/printerTest";
 
 declare global {
   interface Window {
@@ -53,12 +54,16 @@ export default function CounterOrder() {
   const [quantities, setQuantities] = useState<{ [key: string]: number }>({});
   const [orderPlaced, setOrderPlaced] = useState(false);
   const [printData, setPrintData] = useState<any>(null);
+  const [secondaryLanguage, setSecondaryLanguage] = useState(false);
   const printRef = useRef<HTMLDivElement>(null);
   const [hotelInfo, setHotelInfo] = useState<{
     hotelName: string;
     gstNumber?: string;
     gstPercentage?: number;
   } | null>(null);
+  const [secondaryPrintHeader, setSecondaryPrintHeader] = useState("");
+  const [footerText1, setFooterText1] = useState("");
+  const [footerText2, setFooterText2] = useState("");
   const [searchCode, setSearchCode] = useState("");
   const [filteredItems, setFilteredItems] = useState<CounterItem[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<"Cash" | "Online">("Cash");
@@ -68,7 +73,7 @@ export default function CounterOrder() {
   // New states for fixing the bugs
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingOrderType, setProcessingOrderType] = useState<string | null>(
-    null
+    null,
   );
 
   // Cancel coupon states
@@ -102,7 +107,7 @@ export default function CounterOrder() {
   useEffect(() => {
     const fetchItems = async () => {
       const separateTrackingEnabled = await fetchSeparateTrackingSetting(
-        currentUser!.uid
+        currentUser!.uid,
       );
       setSeparateTracking(separateTrackingEnabled);
       const unsubscribe = onSnapshot(
@@ -118,9 +123,9 @@ export default function CounterOrder() {
 
           // ✅ Sort by code
           visibleItems.sort((a, b) => Number(a.code) - Number(b.code));
-
+          console.log("items list by code =>", visibleItems);
           setItems(visibleItems);
-        }
+        },
       );
       return () => unsubscribe();
     };
@@ -132,7 +137,7 @@ export default function CounterOrder() {
         "users",
         currentUser!.uid,
         "counterHotelInfo",
-        "info"
+        "info",
       );
       const docSnap = await getDoc(docRef);
       if (docSnap.exists()) setHotelInfo(docSnap.data() as any);
@@ -145,12 +150,24 @@ export default function CounterOrder() {
         "users",
         currentUser!.uid,
         "settings",
-        "userSettings"
+        "userSettings",
       );
       const settingsSnap = await getDoc(settingsRef);
       if (settingsSnap.exists()) {
         const data = settingsSnap.data();
         if (data.numberOfPrints) setNumberOfPrints(data.numberOfPrints);
+        if (typeof data.secondaryLanguage === "boolean") {
+          setSecondaryLanguage(data.secondaryLanguage);
+        }
+        if (typeof data.secondaryPrintHeader === "string") {
+          setSecondaryPrintHeader(data.secondaryPrintHeader);
+        }
+        if (typeof data.footerText1 === "string") {
+          setFooterText1(data.footerText1);
+        }
+        if (typeof data.footerText2 === "string") {
+          setFooterText2(data.footerText2);
+        }
       }
     };
     fetchPrintSettings();
@@ -237,15 +254,15 @@ export default function CounterOrder() {
       console.log("Total items:", items.length);
       console.log(
         "All item codes:",
-        items.map((item) => `"${item.code}"`).join(", ")
+        items.map((item) => `"${item.code}"`).join(", "),
       );
       console.log(
         "Codes that contain your search term:",
         items
           .filter((item) =>
-            searchTerms.some((term) => item.code?.toString().includes(term))
+            searchTerms.some((term) => item.code?.toString().includes(term)),
           )
-          .map((item) => ({ code: `"${item.code}"`, name: item.name }))
+          .map((item) => ({ code: `"${item.code}"`, name: item.name })),
       );
       console.log("Filtered results:", results.length);
       console.log("===================");
@@ -270,7 +287,7 @@ export default function CounterOrder() {
         "users",
         currentUser!.uid,
         "counterMeta",
-        `couponTracker_${orderType}`
+        `couponTracker_${orderType}`,
       );
       const metaSnap = await getDoc(metaRef);
       let newCouponNumber = 1;
@@ -294,7 +311,7 @@ export default function CounterOrder() {
         "users",
         currentUser!.uid,
         "counterMeta",
-        "couponTracker"
+        "couponTracker",
       );
       const metaSnap = await getDoc(metaRef);
       let newCouponNumber = 1;
@@ -315,7 +332,7 @@ export default function CounterOrder() {
   };
 
   const handleOrder = async (
-    orderType: "Table" | "Parcel" | "Swiggy-Zomato"
+    orderType: "Table" | "Parcel" | "Swiggy-Zomato",
   ) => {
     const { orderItems, subTotal } = currentOrderDetails;
     if (orderItems.length === 0) {
@@ -331,11 +348,23 @@ export default function CounterOrder() {
 
     const timestamp = Timestamp.now();
     const couponNumber = await getNextCouponNumber(orderType);
-    const couponId = separateTracking
-      ? `${orderType === "Swiggy-Zomato" ? "D" : orderType.charAt(0)}${String(
-          couponNumber
-        ).padStart(2, "0")}`
-      : `${String(couponNumber).padStart(2, "0")}`;
+
+    const normalizedOrderType = orderType.trim().toLowerCase();
+
+    const couponPrefix =
+      normalizedOrderType === "table"
+        ? "T"
+        : normalizedOrderType === "swiggy-zomato"
+          ? "D"
+          : normalizedOrderType === "parcel"
+            ? "P"
+            : "";
+
+    const couponId = `${couponPrefix}${String(couponNumber).padStart(2, "0")}`;
+
+    console.log("Normalized Order Type:", normalizedOrderType);
+    console.log("Separate Tracking:", separateTracking);
+    console.log("Generated Coupon ID:", couponId);
 
     const orderData = {
       items: orderItems.map(({ id, ...rest }) => rest),
@@ -350,15 +379,19 @@ export default function CounterOrder() {
       ...orderData,
       hotelName: hotelInfo?.hotelName || "",
       date: dayjs().format("DD-MM-YYYY HH:mm"),
+      numberOfPrints,
+      secondaryPrintHeader,
+      footerText1,
+      footerText2,
     };
-
+    console.log("sending print payload =>", printPayload);
     // Fix 2: Start printing immediately
     setPrintData(printPayload);
     setOrderPlaced(true);
 
     if (window.ReactNativeWebView?.postMessage) {
       window.ReactNativeWebView.postMessage(
-        JSON.stringify({ type: "print", payload: printPayload })
+        JSON.stringify({ type: "print", payload: printPayload }),
       );
     } else {
       for (let i = 0; i < numberOfPrints; i++) {
@@ -370,11 +403,11 @@ export default function CounterOrder() {
     Promise.all([
       addDoc(
         collection(db, "users", currentUser!.uid, "counterOrder"),
-        orderData
+        orderData,
       ),
       addDoc(
         collection(db, "users", currentUser!.uid, "counterbill"),
-        orderData
+        orderData,
       ),
     ]).catch((error) => {
       console.error("Error storing order in Firebase:", error);
@@ -397,7 +430,7 @@ export default function CounterOrder() {
     setCancelLoading(true);
     const orderQuery = query(
       collection(db, "users", currentUser!.uid, "counterOrder"),
-      where("couponId", "==", cancelCouponId.trim())
+      where("couponId", "==", cancelCouponId.trim()),
     );
     const orderSnapshot = await getDocs(orderQuery);
     if (orderSnapshot.empty) {
@@ -416,17 +449,17 @@ export default function CounterOrder() {
     if (
       !couponToCancel ||
       !confirm(
-        `Are you sure you want to cancel coupon ${couponToCancel.couponId}?`
+        `Are you sure you want to cancel coupon ${couponToCancel.couponId}?`,
       )
     )
       return;
     setCancelLoading(true);
     await deleteDoc(
-      doc(db, "users", currentUser!.uid, "counterOrder", couponToCancel.id)
+      doc(db, "users", currentUser!.uid, "counterOrder", couponToCancel.id),
     );
     const billQuery = query(
       collection(db, "users", currentUser!.uid, "counterbill"),
-      where("couponId", "==", couponToCancel.couponId)
+      where("couponId", "==", couponToCancel.couponId),
     );
     const billSnapshot = await getDocs(billQuery);
     if (!billSnapshot.empty) {
@@ -436,8 +469,8 @@ export default function CounterOrder() {
           "users",
           currentUser!.uid,
           "counterbill",
-          billSnapshot.docs[0].id
-        )
+          billSnapshot.docs[0].id,
+        ),
       );
     }
     alert(`Coupon ${couponToCancel.couponId} has been cancelled successfully`);
@@ -557,7 +590,9 @@ export default function CounterOrder() {
 
             <div className="flex-grow">
               <h2 className="text-base font-bold text-gray-800 mb-1">
-                {item.nameMarathi}
+                {secondaryLanguage
+                  ? item.nameMarathi || item.name
+                  : item.name || item.nameMarathi}
               </h2>
               <p className="text-gray-500 font-medium text-sm mb-2">
                 ₹{item.price}
@@ -569,7 +604,7 @@ export default function CounterOrder() {
                 onClick={() =>
                   handleQuantityChange(
                     item.id,
-                    Math.max((quantities[item.id] || 0) - 1, 0)
+                    Math.max((quantities[item.id] || 0) - 1, 0),
                   )
                 }
                 className="bg-gray-200 hover:bg-gray-300 text-xl font-bold w-8 h-8 rounded"
@@ -686,6 +721,12 @@ export default function CounterOrder() {
             ? "Processing..."
             : "🛵 Swiggy-Zomato & Print"}
         </button>
+        {/* <button
+          onClick={testMptPrinter}
+          className="bg-black text-white px-6 py-3 rounded-lg"
+        >
+          🖨️ Test MPT-II Printer
+        </button> */}
       </div>
 
       {/* Cancel Coupon Dialog */}
@@ -733,7 +774,7 @@ export default function CounterOrder() {
                 <p className="text-sm text-gray-600 mb-2">
                   Date:{" "}
                   {dayjs(couponToCancel.timestamp?.toDate?.()).format(
-                    "DD-MM-YYYY HH:mm"
+                    "DD-MM-YYYY HH:mm",
                   )}
                 </p>
                 <div className="text-sm mb-2">
@@ -767,9 +808,7 @@ export default function CounterOrder() {
       {orderPlaced && printData && (
         <div className="print-only p-2 mt-10" ref={printRef}>
           <div className="text-center text-sm border p-2 w-60 mx-auto bg-white rounded shadow">
-            <h2 className="font-bold text-3xl mb-2">
-              🍽️ {hotelInfo?.hotelName}
-            </h2>
+            <h2 className="font-bold text-3xl mb-2">{hotelInfo?.hotelName}</h2>
             <p className="text-2xl font-bold mb-1">{printData.couponId}</p>
             <p className="text-lx mb-1">Date: {printData.date}</p>
             <p className="text-lx mb-1">Order Type: {printData.orderType}</p>

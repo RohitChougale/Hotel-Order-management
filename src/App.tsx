@@ -31,6 +31,7 @@ function App() {
       <main className="container mx-auto px-4 py-6">
         <Routes>
           <Route path="/" element={<Login/>}/>
+          <Route path="/login" element={<Login/>}/>
           <Route path="/landingPage" element={<ProtectedRoute><LandingPage/></ProtectedRoute>}/>
           <Route path="/home" element={<ProtectedRoute><Home/></ProtectedRoute>}/>
           <Route path="/admin" element={<ProtectedRoute><Admin /></ProtectedRoute>} />

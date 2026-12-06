@@ -15,7 +15,7 @@ import { getAuth } from "firebase/auth";
 import BackButton from "../elements/BackButton";
 import toast from "react-hot-toast";
 
-type OrderType = 'Table' | 'Parcel' | 'Swiggy-Zomato';
+type OrderType = "Table" | "Parcel" | "Swiggy-Zomato";
 interface Order {
   orderType: OrderType;
   id: any;
@@ -29,7 +29,9 @@ const fetchSeparateTrackingSetting = async (userId: any) => {
   try {
     const settingsRef = doc(db, "users", userId, "settings", "userSettings");
     const settingsSnap = await getDoc(settingsRef);
-    return settingsSnap.exists() ? settingsSnap.data()?.saprateTracking || false : false;
+    return settingsSnap.exists()
+      ? settingsSnap.data()?.saprateTracking || false
+      : false;
   } catch (error) {
     console.error("Error fetching separate tracking setting:", error);
     return false;
@@ -43,9 +45,14 @@ export default function RunningCoupons() {
   const [showItemSelector, setShowItemSelector] = useState(false);
   const [allItemNames, setAllItemNames] = useState<string[]>([]);
   const [separateTracking, setSeparateTracking] = useState(false);
-  const [highlightedCoupon, setHighlightedCoupon] = useState<string | null>(null);
+  const [highlightedCoupon, setHighlightedCoupon] = useState<string | null>(
+    null,
+  );
   const [isFirstLoad, setIsFirstLoad] = useState(true);
-
+  const [numberOfPrints, setNumberOfPrints] = useState(1);
+  const [secondaryPrintHeader, setSecondaryPrintHeader] = useState("");
+  const [footer1, setFooter1] = useState("");
+  const [footer2, setFooter2] = useState("");
   const formatDate = (date: Date) => dayjs(date).format("YYYY-MM-DD");
 
   const auth = getAuth();
@@ -59,7 +66,9 @@ export default function RunningCoupons() {
   useEffect(() => {
     const fetchTrackingSetting = async () => {
       if (!currentUser) return;
-      const separateTrackingEnabled = await fetchSeparateTrackingSetting(currentUser.uid);
+      const separateTrackingEnabled = await fetchSeparateTrackingSetting(
+        currentUser.uid,
+      );
       setSeparateTracking(separateTrackingEnabled);
     };
     fetchTrackingSetting();
@@ -69,7 +78,7 @@ export default function RunningCoupons() {
     const grouped: Record<OrderType, Order[]> = {
       Table: [],
       Parcel: [],
-      'Swiggy-Zomato': []
+      "Swiggy-Zomato": [],
     };
 
     orders.forEach((order) => {
@@ -85,7 +94,7 @@ export default function RunningCoupons() {
     const fetchTopItems = async () => {
       try {
         const topDoc = await getDoc(
-          doc(db, "users", currentUser.uid, "settings", "topItems")
+          doc(db, "users", currentUser.uid, "settings", "topItems"),
         );
         if (topDoc.exists()) {
           const data = topDoc.data();
@@ -115,20 +124,20 @@ export default function RunningCoupons() {
         // Check for new coupons (only after first load)
         if (!isFirstLoad && orders.length && list.length > orders.length) {
           // Find new coupons by comparing with existing orders
-          const existingIds = new Set(orders.map(order => order.id));
-          const newCoupons = list.filter(order => !existingIds.has(order.id));
-          
+          const existingIds = new Set(orders.map((order) => order.id));
+          const newCoupons = list.filter((order) => !existingIds.has(order.id));
+
           if (newCoupons.length > 0) {
             // Show toast for new coupon(s)
-            newCoupons.forEach(coupon => {
+            newCoupons.forEach((coupon) => {
               toast.success(`New coupon added: COUPON-${coupon.couponId}`, {
                 duration: 4000,
                 style: {
-                  background: '#10B981',
-                  color: 'white',
-                  fontWeight: 'bold'
+                  background: "#10B981",
+                  color: "white",
+                  fontWeight: "bold",
                 },
-                icon: '🎫'
+                icon: "🎫",
               });
             });
 
@@ -139,9 +148,9 @@ export default function RunningCoupons() {
                 const timeB = b.timestamp?.toDate?.()?.getTime?.() || 0;
                 return timeB - timeA;
               });
-              
+
               setHighlightedCoupon(sortedNewCoupons[0].id);
-              
+
               // Remove highlight after 5 seconds
               setTimeout(() => {
                 setHighlightedCoupon(null);
@@ -158,7 +167,7 @@ export default function RunningCoupons() {
 
         setOrders(sortedList);
         setLoading(false);
-        
+
         // Mark first load as complete
         if (isFirstLoad) {
           setIsFirstLoad(false);
@@ -167,7 +176,7 @@ export default function RunningCoupons() {
       (error) => {
         console.error("Error fetching orders:", error);
         setLoading(false);
-      }
+      },
     );
 
     return () => unsubscribe();
@@ -176,9 +185,45 @@ export default function RunningCoupons() {
   useEffect(() => {
     if (!currentUser) return;
 
+    const fetchPrintSettings = async () => {
+      try {
+        const settingsRef = doc(
+          db,
+          "users",
+          currentUser.uid,
+          "settings",
+          "userSettings",
+        );
+        const settingsSnap = await getDoc(settingsRef);
+        if (settingsSnap.exists()) {
+          const data = settingsSnap.data();
+          if (data.numberOfPrints) setNumberOfPrints(data.numberOfPrints);
+          if (typeof data.secondaryPrintHeader === "string") {
+            setSecondaryPrintHeader(data.secondaryPrintHeader);
+          }
+          if (typeof data.footer1 === "string") {
+            setFooter1(data.footer1);
+          }
+          if (typeof data.footer2 === "string") {
+            setFooter2(data.footer2);
+          }
+        }
+      } catch (error) {
+        console.error("Error fetching print settings:", error);
+      }
+    };
+
+    fetchPrintSettings();
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+
     const fetchCounterItems = async () => {
       try {
-        const snapshot = await getDocs(collection(db, "users", currentUser.uid, "counterItems"));
+        const snapshot = await getDocs(
+          collection(db, "users", currentUser.uid, "counterItems"),
+        );
         const names: string[] = [];
         snapshot.forEach((doc) => {
           const data = doc.data();
@@ -199,7 +244,7 @@ export default function RunningCoupons() {
   // Function to get highlight class for coupon
   const getCouponHighlightClass = (orderId: string) => {
     if (highlightedCoupon === orderId) {
-      return separateTracking 
+      return separateTracking
         ? "bg-gradient-to-r from-green-100 to-green-200 border-2 border-green-400 shadow-lg transform scale-105 transition-all duration-500"
         : "bg-gradient-to-r from-green-100 to-green-200 border-2 border-green-400 shadow-lg transform scale-105 transition-all duration-500";
     }
@@ -209,26 +254,39 @@ export default function RunningCoupons() {
   // New function to handle removing individual items from coupon
   const handleRemoveItem = async (orderId: string, itemIndex: number) => {
     try {
-      const orderRef = doc(db, "users", currentUser!.uid, "counterOrder", orderId);
+      const orderRef = doc(
+        db,
+        "users",
+        currentUser!.uid,
+        "counterOrder",
+        orderId,
+      );
       const orderDoc = await getDoc(orderRef);
 
       if (orderDoc.exists()) {
         const orderData = orderDoc.data();
-        const updatedItems = orderData.items.filter((_: any, index: number) => index !== itemIndex);
+        const updatedItems = orderData.items.filter(
+          (_: any, index: number) => index !== itemIndex,
+        );
 
         // If only one item remains, don't allow deletion
         if (updatedItems.length === 0) {
-          toast.error("Cannot remove the last item. Use 'Close Coupon' to remove the entire order");
+          toast.error(
+            "Cannot remove the last item. Use 'Close Coupon' to remove the entire order",
+          );
           return;
         }
 
         // Calculate new subtotal
-        const newSubTotal = updatedItems.reduce((sum: number, item: any) => sum + item.total, 0);
+        const newSubTotal = updatedItems.reduce(
+          (sum: number, item: any) => sum + item.total,
+          0,
+        );
 
         // Update the order with new items and subtotal
         await updateDoc(orderRef, {
           items: updatedItems,
-          subTotal: newSubTotal
+          subTotal: newSubTotal,
         });
 
         toast.success("Item removed successfully");
@@ -262,9 +320,9 @@ export default function RunningCoupons() {
   const handlePrintBill = (order: any) => {
     if (isReactNative()) {
       const printData = {
-        type: 'print',
+        type: "print",
         payload: {
-          hotelName: 'Reprinted',
+          hotelName: "Reprinted",
           couponId: order.couponId,
           orderType: order.orderType,
           date: dayjs(order.timestamp?.toDate?.()).format("DD-MM-YYYY HH:mm"),
@@ -272,29 +330,18 @@ export default function RunningCoupons() {
           items: order.items.map((item: any) => ({
             name: item.name,
             quantity: item.quantity,
-            total: item.total
+            total: item.total,
           })),
           subTotal: order.subTotal,
-          timestamp: order.timestamp
-        }
+          timestamp: order.timestamp,
+          numberOfPrints,
+          secondaryPrintHeader,
+          footer1,
+          footer2,
+        },
       };
       postMessageToReactNative(printData);
       return;
-    }
-
-    const printContent = `...`; // Your existing print content
-    const printWindow = window.open('', '_blank', 'width=300,height=600');
-    if (printWindow) {
-      printWindow.document.write(`...`); // Your existing print HTML
-      printWindow.document.close();
-      printWindow.onload = () => {
-        setTimeout(() => {
-          printWindow.print();
-          printWindow.close();
-        }, 250);
-      };
-    } else {
-      toast.error("Pop-up blocked. Please allow pop-ups for this site to print bills");
     }
   };
 
@@ -304,14 +351,24 @@ export default function RunningCoupons() {
     const runDailyCleanup = async () => {
       try {
         const today = formatDate(new Date());
-        const clearRef = doc(db, "users", currentUser.uid, "settings", "lastCouponClear");
+        const clearRef = doc(
+          db,
+          "users",
+          currentUser.uid,
+          "settings",
+          "lastCouponClear",
+        );
         const clearSnap = await getDoc(clearRef);
         const lastClear = clearSnap.exists() ? clearSnap.data()?.date : null;
 
         if (lastClear !== today) {
-          const snapshot = await getDocs(collection(db, "users", currentUser.uid, "counterOrder"));
+          const snapshot = await getDocs(
+            collection(db, "users", currentUser.uid, "counterOrder"),
+          );
           const batch = snapshot.docs.map((docSnap) =>
-            deleteDoc(doc(db, "users", currentUser.uid, "counterOrder", docSnap.id))
+            deleteDoc(
+              doc(db, "users", currentUser.uid, "counterOrder", docSnap.id),
+            ),
           );
           await Promise.all(batch);
           await setDoc(clearRef, { date: today });
@@ -329,10 +386,13 @@ export default function RunningCoupons() {
   const getTopItemSummary = () => {
     if (separateTracking) {
       const grouped = groupOrdersByType(orders);
-      const summaryByType: Record<OrderType, { name: string; quantity: number }[]> = {
+      const summaryByType: Record<
+        OrderType,
+        { name: string; quantity: number }[]
+      > = {
         Table: [],
         Parcel: [],
-        'Swiggy-Zomato': []
+        "Swiggy-Zomato": [],
       };
 
       // Calculate summary for each order type
@@ -398,18 +458,26 @@ export default function RunningCoupons() {
 
       {topItems.length > 0 && (
         <div className="text-center mb-6">
-          <h3 className="text-lg font-semibold text-gray-700">Top Items Summary</h3>
+          <h3 className="text-lg font-semibold text-gray-700">
+            Top Items Summary
+          </h3>
           {separateTracking ? (
             <div className="space-y-4 mt-2">
               {/* Commented out separate tracking display */}
             </div>
           ) : (
             <div className="flex flex-wrap justify-center gap-4 mt-2">
-              {(topItemSummary as { name: string; quantity: number }[]).map((item) => (
-                <div key={item.name} className="bg-white px-4 py-2 rounded-lg shadow border text-sm text-gray-800">
-                  {item.name}: <span className="font-bold">{item.quantity}</span>
-                </div>
-              ))}
+              {(topItemSummary as { name: string; quantity: number }[]).map(
+                (item) => (
+                  <div
+                    key={item.name}
+                    className="bg-white px-4 py-2 rounded-lg shadow border text-sm text-gray-800"
+                  >
+                    {item.name}:{" "}
+                    <span className="font-bold">{item.quantity}</span>
+                  </div>
+                ),
+              )}
             </div>
           )}
           <button
@@ -426,88 +494,148 @@ export default function RunningCoupons() {
       ) : separateTracking ? (
         // Separate columns for each order type
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-7xl mx-auto">
-          {Object.entries(groupOrdersByType(orders)).map(([orderType, typeOrders]) => (
-            <div key={orderType} className="bg-white rounded-lg shadow-lg p-4">
-              <h2 className="text-xl font-bold text-center mb-4 text-orange-700">
-                {orderType === 'Swiggy-Zomato' ? '🛵 Delivery' : orderType === 'Table' ? '🍽️ Table' : '🛍️ Parcel'}
-                <span className="block text-sm text-gray-600">({typeOrders.length} orders)</span>
-              </h2>
-              {topItems.length > 0 && (
-                <div className="mb-4">
-                  <h3 className="text-xs font-semibold text-gray-500 mb-1 text-center">Top Items</h3>
-                  <div className="flex flex-wrap gap-2 justify-center">
-                    {(topItemSummary as Record<OrderType, { name: string; quantity: number }[]>)[orderType as OrderType]?.map((item) => (
-                      <div key={`${orderType}-${item.name}`} className="bg-orange-50 border px-2 py-1 rounded-md text-xs">
-                        {item.name}: <span className="font-bold">{item.quantity}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <div className="space-y-3">
-                {typeOrders.map((order) => (
-                  <div key={order.id} className={`${getCouponHighlightClass(order.id)} rounded-lg p-3 border`}>
-                    <div className="flex justify-between items-center mb-2">
-                      <h3 className="font-semibold text-orange-800">
-                        COUPON- {order.couponId}
-                        {highlightedCoupon === order.id && (
-                          <span className="ml-2 text-green-600 animate-pulse">✨ NEW</span>
-                        )}
-                      </h3>
-                      <span className="text-xs text-gray-500">
-                        {dayjs(order.timestamp?.toDate?.()).format("HH:mm")}
-                      </span>
-                    </div>
-                    <ul className="text-xs text-gray-800 mb-2">
-                      {order.items.map((item: any, idx: number) => (
-                        <li key={idx} className="flex justify-between items-center py-1">
-                          <span>{item.name} × {item.quantity} = ₹{item.total}</span>
-                          {order.items.length > 1 && (
-                            <button
-                              onClick={() => handleRemoveItem(order.id, idx)}
-                              className="text-red-500 hover:text-red-700 text-xs ml-2"
-                              title="Remove item"
-                            >
-                              ✕
-                            </button>
-                          )}
-                        </li>
+          {Object.entries(groupOrdersByType(orders)).map(
+            ([orderType, typeOrders]) => (
+              <div
+                key={orderType}
+                className="bg-white rounded-lg shadow-lg p-4"
+              >
+                <h2 className="text-xl font-bold text-center mb-4 text-orange-700">
+                  {orderType === "Swiggy-Zomato"
+                    ? "🛵 Delivery"
+                    : orderType === "Table"
+                      ? " Table"
+                      : " Parcel"}
+                  <span className="block text-sm text-gray-600">
+                    ({typeOrders.length} orders)
+                  </span>
+                </h2>
+                {topItems.length > 0 && (
+                  <div className="mb-4">
+                    <h3 className="text-xs font-semibold text-gray-500 mb-1 text-center">
+                      Top Items
+                    </h3>
+                    <div className="flex flex-wrap gap-2 justify-center">
+                      {(
+                        topItemSummary as Record<
+                          OrderType,
+                          { name: string; quantity: number }[]
+                        >
+                      )[orderType as OrderType]?.map((item) => (
+                        <div
+                          key={`${orderType}-${item.name}`}
+                          className="bg-orange-50 border px-2 py-1 rounded-md text-xs"
+                        >
+                          {item.name}:{" "}
+                          <span className="font-bold">{item.quantity}</span>
+                        </div>
                       ))}
-                    </ul>
-                    <div className="flex justify-between items-center">
-                      <p className="font-bold text-sm text-gray-700">₹{order.subTotal}</p>
-                      <div className="flex gap-1">
-                        <button onClick={() => handlePrintBill(order)} className="bg-blue-500 text-white px-2 py-1 rounded hover:bg-blue-600 text-xs">Print</button>
-                        <button onClick={() => handleCloseCoupon(order.id, order.couponId)} className="bg-red-500 text-white px-2 py-1 rounded hover:bg-red-600 text-xs">Close</button>
-                      </div>
                     </div>
                   </div>
-                ))}
+                )}
+                <div className="space-y-3">
+                  {typeOrders.map((order) => (
+                    <div
+                      key={order.id}
+                      className={`${getCouponHighlightClass(order.id)} rounded-lg p-3 border`}
+                    >
+                      <div className="flex justify-between items-center mb-2">
+                        <h3 className="font-semibold text-orange-800">
+                          COUPON- {order.couponId}
+                          {highlightedCoupon === order.id && (
+                            <span className="ml-2 text-green-600 animate-pulse">
+                              ✨ NEW
+                            </span>
+                          )}
+                        </h3>
+                        <span className="text-xs text-gray-500">
+                          {dayjs(order.timestamp?.toDate?.()).format("HH:mm")}
+                        </span>
+                      </div>
+                      <ul className="text-xs text-gray-800 mb-2">
+                        {order.items.map((item: any, idx: number) => (
+                          <li
+                            key={idx}
+                            className="flex justify-between items-center py-1"
+                          >
+                            <span>
+                              {item.name} × {item.quantity} = ₹{item.total}
+                            </span>
+                            {order.items.length > 1 && (
+                              <button
+                                onClick={() => handleRemoveItem(order.id, idx)}
+                                className="text-red-500 hover:text-red-700 text-xs ml-2"
+                                title="Remove item"
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="flex justify-between items-center">
+                        <p className="font-bold text-sm text-gray-700">
+                          ₹{order.subTotal}
+                        </p>
+                        <div className="flex gap-1">
+                          <button
+                            onClick={() => handlePrintBill(order)}
+                            className="bg-blue-500 text-white px-2 py-1 rounded hover:bg-blue-600 text-xs"
+                          >
+                            Print
+                          </button>
+                          <button
+                            onClick={() =>
+                              handleCloseCoupon(order.id, order.couponId)
+                            }
+                            className="bg-red-500 text-white px-2 py-1 rounded hover:bg-red-600 text-xs"
+                          >
+                            Close
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
+            ),
+          )}
         </div>
       ) : (
         // Original unified view
         <div className="grid gap-4 max-w-4xl mx-auto">
           {orders.map((order) => (
-            <div key={order.id} className={`${getCouponHighlightClass(order.id)} rounded-lg p-4 border`}>
+            <div
+              key={order.id}
+              className={`${getCouponHighlightClass(order.id)} rounded-lg p-4 border`}
+            >
               <div className="flex justify-between items-center mb-2">
                 <h2 className="text-xl font-semibold text-orange-800">
                   COUPON- {order.couponId}
                   {highlightedCoupon === order.id && (
-                    <span className="ml-2 text-green-600 animate-pulse font-bold">✨ NEW</span>
+                    <span className="ml-2 text-green-600 animate-pulse font-bold">
+                      ✨ NEW
+                    </span>
                   )}
                 </h2>
                 <span className="text-sm text-gray-500">
-                  {dayjs(order.timestamp?.toDate?.()).format("DD-MM-YYYY HH:mm")}
+                  {dayjs(order.timestamp?.toDate?.()).format(
+                    "DD-MM-YYYY HH:mm",
+                  )}
                 </span>
               </div>
-              <div className="mb-2 text-sm text-gray-800">Order Type: {order.orderType}</div>
+              <div className="mb-2 text-sm text-gray-800">
+                Order Type: {order.orderType}
+              </div>
               <ul className="text-sm text-gray-800 mb-2">
                 {order.items.map((item: any, idx: number) => (
-                  <li key={idx} className="flex justify-between items-center py-1">
-                    <span>{item.name} × {item.quantity} = ₹{item.total}</span>
+                  <li
+                    key={idx}
+                    className="flex justify-between items-center py-1"
+                  >
+                    <span>
+                      {item.name} × {item.quantity} = ₹{item.total}
+                    </span>
                     {order.items.length > 1 && (
                       <button
                         onClick={() => handleRemoveItem(order.id, idx)}
@@ -521,10 +649,22 @@ export default function RunningCoupons() {
                 ))}
               </ul>
               <div className="flex justify-between items-center">
-                <p className="font-bold text-lg text-gray-700">Total: ₹{order.subTotal}</p>
+                <p className="font-bold text-lg text-gray-700">
+                  Total: ₹{order.subTotal}
+                </p>
                 <div className="flex gap-2">
-                  <button onClick={() => handlePrintBill(order)} className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 text-sm font-semibold">RePrint Bill</button>
-                  <button onClick={() => handleCloseCoupon(order.id, order.couponId)} className="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600 text-sm font-semibold">Close Coupon</button>
+                  <button
+                    onClick={() => handlePrintBill(order)}
+                    className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 text-sm font-semibold"
+                  >
+                    RePrint Bill
+                  </button>
+                  <button
+                    onClick={() => handleCloseCoupon(order.id, order.couponId)}
+                    className="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600 text-sm font-semibold"
+                  >
+                    Close Coupon
+                  </button>
                 </div>
               </div>
             </div>

@@ -13,7 +13,7 @@ export default function Login() {
   const [isLoading, setIsLoading] = useState(false);
 
   const navigate = useNavigate();
-  const appVersion='1.1.4'
+  const appVersion='2.0'
 
   // useEffect(() => {
   //   const fetchAppInfo = async () => {
@@ -46,7 +46,7 @@ export default function Login() {
       const userId = userCredential.user.uid;
       const userDoc = await getDoc(doc(db, "users", userId));
       if (!userDoc.exists()) throw new Error("User document not found");
-
+      console.log("userid from login page=>:",userId)
       const userData = userDoc.data();
       const systemType = userData.systemType;
 

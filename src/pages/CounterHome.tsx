@@ -43,12 +43,17 @@ export default function CounterHome() {
   const handleAdminAccess = async () => {
     const user = auth.currentUser;
     if (!user) return;
-
+    console.log("user id and email==>", user.uid +'-'+user.email)
     const docRef = doc(db, "users", user.uid);
     const docSnap = await getDoc(docRef);
-
+    console.log(docSnap, "admin login checking")
     if (docSnap.exists()) {
       const data = docSnap.data();
+      console.log("data===>",docSnap.id)
+      console.log('datainfo', docSnap.data())
+      console.log('----------------')
+      console.log(adminUsername+'--'+adminPassword)
+      console.log("data.adminUsername and password ==> "+data.adminUsername+'--'+data.adminPassword)
       if (
         adminUsername === data.adminUsername &&
         adminPassword === data.adminPassword
