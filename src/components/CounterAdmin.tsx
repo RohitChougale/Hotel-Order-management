@@ -44,6 +44,10 @@ export default function CounterAdmin() {
     isDarkMode: false,
     numberOfPrints: 1,
     saprateTracking: false,
+    secondaryLanguage: false,
+    secondaryPrintHeader: "",
+    footerText1: "",
+    footerText2: "",
   });
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -63,19 +67,58 @@ export default function CounterAdmin() {
         .filter((code) => !isNaN(code));
 
       const maxCode = codes.length > 0 ? Math.max(...codes) : 0;
-      setHighestCode(maxCode.toString().padStart(2, "0"));
+      const formattedHighest = maxCode.toString().padStart(2, "0");
+      const nextCode = (maxCode + 1).toString().padStart(2, "0");
+
+      setHighestCode(formattedHighest);
+      setItem((prev) => ({ ...prev, code: nextCode }));
     };
 
     fetchItems();
   }, [currentUser, showModal]);
 
+  useEffect(() => {
+    if (!currentUser) return;
+
+    const fetchInitialSettings = async () => {
+      try {
+        const settingsRef = doc(
+          db,
+          "users",
+          currentUser.uid,
+          "settings",
+          "userSettings",
+        );
+        const docSnap = await getDoc(settingsRef);
+
+        if (docSnap.exists()) {
+          const fetched = docSnap.data();
+          setSettings((prev) => ({
+            ...prev,
+            isDarkMode: fetched.isDarkMode ?? false,
+            numberOfPrints: fetched.numberOfPrints ?? 1,
+            saprateTracking: fetched.saprateTracking ?? false,
+            secondaryLanguage: fetched.secondaryLanguage ?? false,
+            secondaryPrintHeader: fetched.secondaryPrintHeader ?? "",
+            footerText1: fetched.footerText1 ?? "",
+          }));
+        }
+      } catch (error) {
+        console.error("Error loading initial settings:", error);
+      }
+    };
+
+    fetchInitialSettings();
+  }, [currentUser]);
   // Function to open the settings modal and fetch existing settings
   // Function to open the settings modal and fetch existing settings
   const openSettingsModal = async () => {
     if (!currentUser) return;
 
-    // Reset the loaded flag
+    // Open modal right away and show "Loading items..." while fetching
     setSettingsLoaded(false);
+    setLoadingItems(true);
+    setShowSettingsModal(true);
 
     try {
       const settingsRef = doc(
@@ -83,7 +126,7 @@ export default function CounterAdmin() {
         "users",
         currentUser.uid,
         "settings",
-        "userSettings"
+        "userSettings",
       );
       const docSnap = await getDoc(settingsRef);
 
@@ -93,41 +136,51 @@ export default function CounterAdmin() {
           isDarkMode: fetchedSettings.isDarkMode ?? false,
           numberOfPrints: fetchedSettings.numberOfPrints ?? 1,
           saprateTracking: fetchedSettings.saprateTracking ?? false,
+          secondaryLanguage: fetchedSettings.secondaryLanguage ?? false,
+          secondaryPrintHeader: fetchedSettings.secondaryPrintHeader ?? "",
+          footerText1: fetchedSettings.footerText1 ?? "",
+          footerText2: fetchedSettings.footerText2 ?? "",
         });
       } else {
-        // Set default values if no settings exist
         setSettings({
           isDarkMode: false,
           numberOfPrints: 1,
           saprateTracking: false,
+          secondaryLanguage: false,
+          secondaryPrintHeader: "",
+          footerText1: "",
+          footerText2: "",
         });
       }
+
       const itemsSnapshot = await getDocs(
-        collection(db, "users", currentUser.uid, "counterItems")
+        collection(db, "users", currentUser.uid, "counterItems"),
       );
       const itemList = itemsSnapshot.docs.map((doc) => ({
         id: doc.id,
         ...doc.data(),
       }));
       setItems(itemList);
+      setLoadingItems(false);
     } catch (error) {
       console.error("Error fetching settings:", error);
-      // Set default values on error
       setSettings({
         isDarkMode: false,
         numberOfPrints: 1,
         saprateTracking: false,
+        secondaryLanguage: false,
+        secondaryPrintHeader: "",
+        footerText1: "",
+        footerText2: "",
       });
+      setLoadingItems(false);
     }
 
-    // Mark settings as loaded AFTER setting the state
     setSettingsLoaded(true);
-    setShowSettingsModal(true);
-    setLoadingItems(false);
   };
   const handleToggleAvailability = async (
     itemId: string,
-    currentValue: boolean | undefined
+    currentValue: boolean | undefined,
   ) => {
     try {
       const itemRef = doc(
@@ -135,14 +188,14 @@ export default function CounterAdmin() {
         "users",
         currentUser!.uid,
         "counterItems",
-        itemId
+        itemId,
       );
       await setDoc(itemRef, { show: !currentValue }, { merge: true });
 
       setItems((prevItems) =>
         prevItems.map((item) =>
-          item.id === itemId ? { ...item, show: !currentValue } : item
-        )
+          item.id === itemId ? { ...item, show: !currentValue } : item,
+        ),
       );
     } catch (error) {
       console.error("Error updating item availability:", error);
@@ -167,7 +220,7 @@ export default function CounterAdmin() {
           "users",
           currentUser.uid,
           "settings",
-          "userSettings"
+          "userSettings",
         );
         await setDoc(settingsRef, settings);
         console.log("Settings saved successfully");
@@ -205,16 +258,28 @@ export default function CounterAdmin() {
   };
 
   const handleSubmit = async () => {
-    if (!item.name || !item.nameMarathi || !item.price) {
+    if (settings.secondaryLanguage && !item.nameMarathi) {
+      alert(
+        "Please fill the secondary language field as this setting is enabled.",
+      );
+      return;
+    }
+    if (!item.name || !item.price) {
       alert("Please fill all fields");
       return;
     }
+
+    const nextCode =
+      item.code ||
+      (highestCode
+        ? (parseInt(highestCode, 10) + 1).toString().padStart(2, "0")
+        : "01");
 
     try {
       // Check for duplicate item code
       const q = query(
         collection(db, "users", currentUser!.uid, "counterItems"),
-        where("code", "==", item.code)
+        where("code", "==", nextCode),
       );
       const snapshot = await getDocs(q);
 
@@ -226,11 +291,13 @@ export default function CounterAdmin() {
       // Add new item
       await addDoc(collection(db, "users", currentUser!.uid, "counterItems"), {
         ...item,
+        code: nextCode,
         price: parseFloat(item.price),
-        show: true
+        show: true,
       });
 
       alert("Item added successfully!");
+      setErrorMsg("");
       setItem({ name: "", nameMarathi: "", price: "", code: "" });
       setShowModal(false);
     } catch (error) {
@@ -249,7 +316,7 @@ export default function CounterAdmin() {
       "users",
       currentUser!.uid,
       "counterHotelInfo",
-      "info"
+      "info",
     );
     const docSnap = await getDoc(docRef);
     if (docSnap.exists()) {
@@ -270,7 +337,7 @@ export default function CounterAdmin() {
         gstPercentage: hotelInfo.gstPercentage
           ? parseFloat(hotelInfo.gstPercentage)
           : 0,
-      }
+      },
     );
     alert("Hotel info saved!");
     setHotelModal(false);
@@ -319,119 +386,219 @@ export default function CounterAdmin() {
       </div>
 
       {/* --- Start of New Code: Settings Modal --- */}
-     {showSettingsModal && (
-  <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-lg animate-fade-in">
-      
-      {/* Header */}
-      <div className="flex justify-between items-center mb-4">
-        <h2 className="text-xl font-bold text-gray-700">Settings</h2>
-        <button
-          onClick={closeSettingsModal}
-          className="text-gray-400 hover:text-gray-600 text-2xl"
-        >
-          ×
-        </button>
-      </div>
-
-      <div className="space-y-5 max-h-[70vh] overflow-y-auto pr-2">
-        
-        {/* Dark Mode */}
-        <div className="flex items-center justify-between">
-          <span className="text-gray-700 font-medium">Dark Mode</span>
-          <label className="relative inline-flex items-center cursor-pointer">
-            <input
-              type="checkbox"
-              className="sr-only peer"
-              checked={settings.isDarkMode}
-              onChange={(e) => handleSettingsChange("isDarkMode", e.target.checked)}
-            />
-            <div className="w-10 h-5 bg-gray-200 rounded-full peer peer-checked:bg-gray-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-5"></div>
-          </label>
-        </div>
-
-        {/* Running Coupons Order-Type wise */}
-        <div className="flex items-center justify-between">
-          <span className="text-gray-700 font-medium">Running Coupons Order-Type wise</span>
-          <label className="relative inline-flex items-center cursor-pointer">
-            <input
-              type="checkbox"
-              className="sr-only peer"
-              checked={settings.saprateTracking}
-              onChange={(e) => handleSettingsChange("saprateTracking", e.target.checked)}
-            />
-            <div className="w-10 h-5 bg-gray-200 rounded-full peer peer-checked:bg-gray-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-5"></div>
-          </label>
-        </div>
-
-        {/* Number of Prints */}
-        <div>
-          <label htmlFor="numberOfPrints" className="block text-sm font-medium text-gray-700 mb-1">
-            Number of Prints
-          </label>
-          <input
-            type="number"
-            id="numberOfPrints"
-            min="1"
-            value={settings.numberOfPrints}
-            onChange={(e) =>
-              handleSettingsChange("numberOfPrints", parseInt(e.target.value) || 1)
-            }
-            className="w-full border border-gray-300 px-3 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-400"
-          />
-          <p className="text-xs text-gray-500 mt-1">Number of copies to print for each order.</p>
-        </div>
-
-        {/* ✅ Manage Item Availability */}
-        <div className="border-t pt-3">
-          <h3 className="text-md font-semibold text-gray-800 mb-2">
-            Manage Item Availability
-          </h3>
-          {loadingItems ? (
-            <p className="text-gray-500 text-sm">Loading items...</p>
-          ) : (
-            <div className="max-h-40 overflow-y-auto rounded-lg border border-gray-200 p-2 bg-gray-50">
-              {items.length === 0 ? (
-                <p className="text-gray-500 text-sm text-center py-4">
-                  No items found.
-                </p>
-              ) : (
-                <ul className="divide-y divide-gray-200">
-                  {items.map((item) => (
-                    <li key={item.id} className="flex items-center justify-between py-2">
-                      <span className="text-sm font-medium text-gray-700 truncate w-2/3">
-                        {item.name}
-                      </span>
-                      <label className="relative inline-flex items-center cursor-pointer">
-                        <input
-                          type="checkbox"
-                          className="sr-only peer"
-                          checked={item.show !== false} // Default true if undefined
-                          onChange={() => handleToggleAvailability(item.id, item.show)}
-                        />
-                        <div className="w-9 h-5 bg-gray-200 rounded-full peer peer-checked:bg-green-500 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              )}
+      {showSettingsModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-lg animate-fade-in">
+            {/* Header */}
+            <div className="flex justify-between items-center mb-4">
+              <h2 className="text-xl font-bold text-gray-700">Settings</h2>
+              <button
+                onClick={closeSettingsModal}
+                className="text-gray-400 hover:text-gray-600 text-2xl"
+              >
+                ×
+              </button>
             </div>
-          )}
-        </div>
-      </div>
 
-      {/* Footer */}
-      <div className="flex justify-end mt-4">
-        <button
-          onClick={closeSettingsModal}
-          className="px-6 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 font-semibold transition-all"
-        >
-          Close
-        </button>
-      </div>
-    </div>
-  </div>
-)}
+            <div className="space-y-5 max-h-[70vh] overflow-y-auto pr-2">
+              {/* Dark Mode */}
+              <div className="flex items-center justify-between">
+                <span className="text-gray-700 font-medium">Dark Mode</span>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={settings.isDarkMode}
+                    onChange={(e) =>
+                      handleSettingsChange("isDarkMode", e.target.checked)
+                    }
+                  />
+                  <div className="w-10 h-5 bg-gray-200 rounded-full peer peer-checked:bg-gray-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-5"></div>
+                </label>
+              </div>
+
+              {/* Running Coupons Order-Type wise */}
+              <div className="flex items-center justify-between">
+                <span className="text-gray-700 font-medium">
+                  Running Coupons Order-Type wise
+                </span>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={settings.saprateTracking}
+                    onChange={(e) =>
+                      handleSettingsChange("saprateTracking", e.target.checked)
+                    }
+                  />
+                  <div className="w-10 h-5 bg-gray-200 rounded-full peer peer-checked:bg-gray-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-5"></div>
+                </label>
+              </div>
+              {/* Secondary Language */}
+              <div className="flex items-center justify-between">
+                <span className="text-gray-700 font-medium">
+                  Secondary Language
+                </span>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={settings.secondaryLanguage}
+                    onChange={(e) =>
+                      handleSettingsChange(
+                        "secondaryLanguage",
+                        e.target.checked,
+                      )
+                    }
+                  />
+                  <div className="w-10 h-5 bg-gray-200 rounded-full peer peer-checked:bg-gray-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-5"></div>
+                </label>
+              </div>
+
+              {/* secondary print heading */}
+              <div>
+                <label
+                  htmlFor="secondaryPrintHeader"
+                  className="block text-sm font-medium text-gray-700 mb-1"
+                >
+                  Secondary printout header
+                </label>
+                <input
+                  type="text"
+                  maxLength={20}
+                  id="secondaryPrintHeader"
+                  placeholder="Enter secondary print header"
+                  value={settings.secondaryPrintHeader ?? ""}
+                  onChange={(e) =>
+                    handleSettingsChange("secondaryPrintHeader", e.target.value)
+                  }
+                  className="w-full border border-gray-300 px-3 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-400"
+                />
+              </div>
+
+              {/* footer1 text */}
+              <div>
+                <label
+                  htmlFor="footerText1"
+                  className="block text-sm font-medium text-gray-700 mb-1"
+                >
+                  Footer1 text for printout
+                </label>
+                <input
+                  type="text"
+                  maxLength={30}
+                  id="footerText1"
+                  placeholder="Enter footer text for printout"
+                  value={settings.footerText1 ?? ""}
+                  onChange={(e) =>
+                    handleSettingsChange("footerText1", e.target.value)
+                  }
+                  className="w-full border border-gray-300 px-3 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-400"
+                />
+              </div>
+
+              {/* footer2 text */}
+              <div>
+                <label
+                  htmlFor="footerText2"
+                  className="block text-sm font-medium text-gray-700 mb-1"
+                >
+                  Footer2 text for printout
+                </label>
+                <input
+                  type="text"
+                  maxLength={30}
+                  id="footerText2"
+                  placeholder="Enter footer text for printout"
+                  value={settings.footerText2 ?? ""}
+                  onChange={(e) =>
+                    handleSettingsChange("footerText2", e.target.value)
+                  }
+                  className="w-full border border-gray-300 px-3 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-400"
+                />
+              </div>
+
+              {/* Number of Prints */}
+              <div>
+                <label
+                  htmlFor="numberOfPrints"
+                  className="block text-sm font-medium text-gray-700 mb-1"
+                >
+                  Number of Prints
+                </label>
+                <input
+                  type="number"
+                  id="numberOfPrints"
+                  min="1"
+                  value={settings.numberOfPrints}
+                  onChange={(e) =>
+                    handleSettingsChange(
+                      "numberOfPrints",
+                      parseInt(e.target.value) || 1,
+                    )
+                  }
+                  className="w-full border border-gray-300 px-3 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-400"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  Number of copies to print for each order.
+                </p>
+              </div>
+
+              {/* ✅ Manage Item Availability */}
+              <div className="border-t pt-3">
+                <h3 className="text-md font-semibold text-gray-800 mb-2">
+                  Manage Item Availability
+                </h3>
+                {loadingItems ? (
+                  <p className="text-gray-500 text-sm">Loading items...</p>
+                ) : (
+                  <div className="max-h-40 overflow-y-auto rounded-lg border border-gray-200 p-2 bg-gray-50">
+                    {items.length === 0 ? (
+                      <p className="text-gray-500 text-sm text-center py-4">
+                        No items found.
+                      </p>
+                    ) : (
+                      <ul className="divide-y divide-gray-200">
+                        {items.map((item) => (
+                          <li
+                            key={item.id}
+                            className="flex items-center justify-between py-2"
+                          >
+                            <span className="text-sm font-medium text-gray-700 truncate w-2/3">
+                              {item.name}
+                            </span>
+                            <label className="relative inline-flex items-center cursor-pointer">
+                              <input
+                                type="checkbox"
+                                className="sr-only peer"
+                                checked={item.show !== false} // Default true if undefined
+                                onChange={() =>
+                                  handleToggleAvailability(item.id, item.show)
+                                }
+                              />
+                              <div className="w-9 h-5 bg-gray-200 rounded-full peer peer-checked:bg-green-500 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="flex justify-end mt-4">
+              <button
+                onClick={closeSettingsModal}
+                className="px-6 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 font-semibold transition-all"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* --- End of New Code --- */}
 
@@ -528,23 +695,25 @@ export default function CounterAdmin() {
                 />
               </div>
 
-              <div>
-                <label
-                  htmlFor="itemNameMarathi"
-                  className="block text-sm font-medium text-gray-700 mb-1"
-                >
-                  Item Name (Marathi)
-                </label>
-                <input
-                  id="itemNameMarathi"
-                  type="text"
-                  name="nameMarathi"
-                  placeholder="Item Name (Marathi)"
-                  value={item.nameMarathi}
-                  onChange={handleChange}
-                  className="w-full border border-gray-300 px-4 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
-                />
-              </div>
+              {settings.secondaryLanguage && (
+                <div>
+                  <label
+                    htmlFor="itemNameMarathi"
+                    className="block text-sm font-medium text-gray-700 mb-1"
+                  >
+                    Item Name (secondary language)
+                  </label>
+                  <input
+                    id="itemNameMarathi"
+                    type="text"
+                    name="nameMarathi"
+                    placeholder="Item Name (secondary language)"
+                    value={item.nameMarathi}
+                    onChange={handleChange}
+                    className="w-full border border-gray-300 px-4 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -558,13 +727,10 @@ export default function CounterAdmin() {
                 <input
                   type="text"
                   name="code"
-                  placeholder={`Next code e.g., ${
-                    highestCode
-                      ? (parseInt(highestCode) + 1).toString().padStart(2, "0")
-                      : ""
-                  }`}
+                  placeholder={`Next code e.g., ${item.code}`}
                   value={item.code}
                   onChange={handleChange}
+                  readOnly
                   className="w-full border border-gray-300 px-4 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400"
                 />
                 {errorMsg && (
